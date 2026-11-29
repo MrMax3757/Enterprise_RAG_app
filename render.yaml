@@ -15,6 +15,11 @@ services:
         sync: false
       - key: QDRANT_COLLECTION
         value: Enterprise_RAG
+      # REQUIRED: without it, embeddings fall back from Gemini (3072-dim) to
+      # all-mpnet-base-v2 (768-dim) and Qdrant rejects every vector search on
+      # dimension mismatch — retrieval breaks completely on Render.
+      - key: GEMINI_API_KEY
+        sync: false
       - key: BACKEND_URL
         value: http://127.0.0.1:8000
       - key: LOGFIRE_TOKEN
