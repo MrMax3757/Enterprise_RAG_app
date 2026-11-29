@@ -52,9 +52,12 @@ Enterprise_RAG_app/
 │   ├── DOCS/                       # System guides & architecture docs
 │   └── true_data/                  # Source documents for ingestion
 ├── evals/                          # RAGAS / DeepEval evaluation scripts
+├── aws/
+│   ├── task-definition.json        # ECS Fargate task definition
+│   ├── setup-infra.sh              # One-time AWS infrastructure provisioning
+│   └── deploy.sh                   # Build, push to ECR, and update ECS service
 ├── Dockerfile                      # Unified FastAPI + Streamlit container
 ├── start.sh                        # Container entrypoint script
-├── render.yaml                     # Render Blueprint deployment config
 ├── .env.example                    # Environment variable template
 └── requirements.txt
 ```
@@ -109,14 +112,71 @@ Open `http://localhost:8501` in your browser. FastAPI docs are available at `htt
 
 ---
 
-## Docker & Cloud Deployment (Render)
+## Docker & AWS Deployment (ECS Fargate)
 
-The repository includes [`Dockerfile`](Dockerfile), [`start.sh`](start.sh), and [`render.yaml`](render.yaml) to run both FastAPI and Streamlit in a single container.
+The repository includes [`Dockerfile`](Dockerfile), [`start.sh`](start.sh), and [`aws/`](aws/) configs to run both FastAPI and Streamlit in a single container on **AWS ECS Fargate**.
 
-### Deploy on Render (Free Tier)
+### Prerequisites
 
-1. Push this repository to GitHub (`git push -u origin main`).
-2. On [render.com](https://render.com), click **New +** → **Web Service** and connect your repository.
-3. Select **Docker** as the runtime (auto-detected from `Dockerfile`).
-4. Add your environment variables (`GROQ_API_KEY`, `QDRANT_API_KEY`, `QDRANT_CLUSTER_ENDPOINT`, etc.) in the Render dashboard.
-5. Click **Create Web Service**.
+- [AWS CLI v2](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) installed and configured (`aws configure`)
+- [Docker](https://docs.docker.com/get-docker/) running locally
+- An AWS account with permissions for ECR, ECS, IAM, SSM, and CloudWatch
+
+### 1. One-Time Infrastructure Setup
+
+```bash
+chmod +x aws/setup-infra.sh aws/deploy.sh
+./aws/setup-infra.sh
+```
+
+This creates the ECR repository, ECS cluster, IAM roles, CloudWatch log group, and SSM parameter placeholders.
+
+### 2. Store Your Secrets in SSM Parameter Store
+
+```bash
+aws ssm put-parameter --name "/enterprise-rag/GROQ_API_KEY" \
+    --value "gsk_..." --type SecureString --overwrite
+
+aws ssm put-parameter --name "/enterprise-rag/QDRANT_API_KEY" \
+    --value "eyJ..." --type SecureString --overwrite
+
+aws ssm put-parameter --name "/enterprise-rag/QDRANT_CLUSTER_ENDPOINT" \
+    --value "https://your-cluster.cloud.qdrant.io" --type SecureString --overwrite
+
+aws ssm put-parameter --name "/enterprise-rag/LOGFIRE_TOKEN" \
+    --value "your-token" --type SecureString --overwrite
+```
+
+### 3. Build & Push Docker Image to ECR
+
+```bash
+./aws/deploy.sh
+```
+
+This builds the image, pushes it to ECR, and triggers a rolling deployment on ECS.
+
+### 4. Create the ECS Service (First Time Only)
+
+Replace `subnet-xxx` and `sg-xxx` with your VPC's public subnet and security group IDs:
+
+```bash
+aws ecs create-service \
+  --cluster enterprise-rag-cluster \
+  --service-name enterprise-rag-service \
+  --task-definition enterprise-rag-app \
+  --desired-count 1 \
+  --launch-type FARGATE \
+  --network-configuration "awsvpcConfiguration={subnets=[subnet-xxx],securityGroups=[sg-xxx],assignPublicIp=ENABLED}"
+```
+
+> **Tip:** For production, place an **Application Load Balancer (ALB)** in front of the ECS service and use a custom domain with ACM certificates.
+
+### 5. Subsequent Deployments
+
+After code changes, just commit, push, and redeploy:
+
+```bash
+git add . && git commit -m "your changes"
+git push origin main
+./aws/deploy.sh
+```

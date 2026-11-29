@@ -1,0 +1,62 @@
+{
+  "family": "enterprise-rag-app",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": ["FARGATE"],
+  "cpu": "1024",
+  "memory": "3072",
+  "executionRoleArn": "arn:aws:iam::<ACCOUNT_ID>:role/ecsTaskExecutionRole",
+  "taskRoleArn": "arn:aws:iam::<ACCOUNT_ID>:role/ecsTaskRole",
+  "containerDefinitions": [
+    {
+      "name": "enterprise-rag",
+      "image": "<ACCOUNT_ID>.dkr.ecr.<REGION>.amazonaws.com/enterprise-rag-app:latest",
+      "essential": true,
+      "portMappings": [
+        {
+          "containerPort": 8501,
+          "hostPort": 8501,
+          "protocol": "tcp"
+        }
+      ],
+      "environment": [
+        { "name": "PORT", "value": "8501" },
+        { "name": "BACKEND_URL", "value": "http://127.0.0.1:8000" },
+        { "name": "GROQ_MODEL", "value": "qwen/qwen3.8-27b" },
+        { "name": "QDRANT_COLLECTION", "value": "Enterprise_RAG" }
+      ],
+      "secrets": [
+        {
+          "name": "GROQ_API_KEY",
+          "valueFrom": "arn:aws:ssm:<REGION>:<ACCOUNT_ID>:parameter/enterprise-rag/GROQ_API_KEY"
+        },
+        {
+          "name": "QDRANT_API_KEY",
+          "valueFrom": "arn:aws:ssm:<REGION>:<ACCOUNT_ID>:parameter/enterprise-rag/QDRANT_API_KEY"
+        },
+        {
+          "name": "QDRANT_CLUSTER_ENDPOINT",
+          "valueFrom": "arn:aws:ssm:<REGION>:<ACCOUNT_ID>:parameter/enterprise-rag/QDRANT_CLUSTER_ENDPOINT"
+        },
+        {
+          "name": "LOGFIRE_TOKEN",
+          "valueFrom": "arn:aws:ssm:<REGION>:<ACCOUNT_ID>:parameter/enterprise-rag/LOGFIRE_TOKEN"
+        }
+      ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/enterprise-rag-app",
+          "awslogs-region": "<REGION>",
+          "awslogs-stream-prefix": "ecs"
+        }
+      },
+      "healthCheck": {
+        "command": ["CMD-SHELL", "curl -f http://localhost:8000/ || exit 1"],
+        "interval": 30,
+        "timeout": 10,
+        "retries": 3,
+        "startPeriod": 120
+      }
+    }
+  ]
+}

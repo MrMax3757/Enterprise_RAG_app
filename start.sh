@@ -1,8 +1,8 @@
 #!/bin/bash
 set -e
 
-# Port configuration (supports Hugging Face Spaces port 7860, Render/Koyeb $PORT, or default 8501)
-STREAMLIT_PORT=${PORT:-7860}
+# Port configuration (supports AWS ECS $PORT, or default 8501 for Streamlit)
+STREAMLIT_PORT=${PORT:-8501}
 BACKEND_PORT=8000
 
 echo "🚀 Starting Enterprise Agentic RAG services..."

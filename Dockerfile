@@ -15,7 +15,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libmagic1 \
     && rm -rf /var/lib/apt/lists/*
 
-# Create a non-root user (required for Hugging Face Spaces and container security)
+# Create a non-root user (container security best practice)
 RUN useradd -m -u 1000 user
 WORKDIR $HOME/app
 
@@ -33,8 +33,8 @@ RUN chmod +x start.sh
 # Switch to non-root user
 USER user
 
-# Hugging Face Spaces uses port 7860 by default; Render/Koyeb inject $PORT
-EXPOSE 7860
+# ECS Fargate / App Runner inject $PORT; default 8501 for Streamlit
+EXPOSE 8501
 
 # Launch both FastAPI backend and Streamlit UI
 CMD ["./start.sh"]
