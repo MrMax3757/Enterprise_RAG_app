@@ -32,15 +32,21 @@ def generate_node(state: AgentState):
         """
     else:
         logfire.info("Generating technical RAG response.")
-        max_context_chars = 25000
+        # PERF: 9k chars (~2.2k tokens) of context instead of 12k. The reranker
+        # already collapsed 8 candidates to the top 5, so the tail chunks were
+        # low-signal — trimming them cuts prompt-processing time on every call.
+        max_context_chars = 9000
         full_context = ""
 
         for doc in state["documents"]:
             if len(full_context) + len(doc) < max_context_chars:
                 full_context += doc + "\n\n"
             else:
-                logfire.warning("Context truncated to fit Groq TPM limits.")
+                logfire.warning("Context truncated to fit TPM limits.")
                 break
+
+        if not full_context:
+            logfire.warning("No grounded context available — answering from model memory.")
 
         prompt = f"""
         You are a Senior Technical Architect.
@@ -60,7 +66,8 @@ def generate_node(state: AgentState):
         try:
             response = portkey_client.chat.completions.create(
                 messages=[{"role": "user", "content": prompt}],
-                temperature=0.1
+                temperature=0.1,
+                max_tokens=600,
             )
             content = response.choices[0].message.content
             cache_status = extract_cache_status(response)
@@ -68,11 +75,13 @@ def generate_node(state: AgentState):
 
             if is_cache_hit:
                 logfire.info("⚡ Gateway Cache Hit — response served from Portkey cache.")
-                plan_update = state["plan"] + ["Cache: Hit ⚡"]
+                # `plan` is Annotated[list, operator.add]: return a DELTA only,
+                # otherwise the whole accumulated plan is appended again.
+                plan_update = ["Cache: Hit ⚡"]
                 status = "Cache hit — instant response."
             else:
                 logfire.info("✅ Response synthesised via LLM.")
-                plan_update = state["plan"]
+                plan_update = []
                 status = "Response generated."
 
             return {

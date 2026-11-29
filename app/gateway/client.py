@@ -48,10 +48,11 @@ else:
                 try:
                     return self._client.chat.completions.create(**kwargs)
                 except Exception as e:
-                    # If requested model is not available or has 404 access restrictions, fall back to qwen/qwen3.8-27b or openai/gpt-oss-20b
-                    if "model_not_found" in str(e).lower() and kwargs.get("model") != "qwen/qwen3.8-27b":
-                        logfire.warning(f"Model {kwargs.get('model')} not accessible on Groq key, falling back to qwen/qwen3.8-27b.")
-                        kwargs["model"] = "qwen/qwen3.8-27b"
+                    err_str = str(e).lower()
+                    # Fall back to openai/gpt-oss-20b if model_not_found or OTPM/rate limit hit
+                    if ("model_not_found" in err_str or "rate_limit" in err_str or "429" in err_str) and kwargs.get("model") != "openai/gpt-oss-20b":
+                        logfire.warning(f"Model {kwargs.get('model')} unavailable/rate-limited ({e}), falling back to openai/gpt-oss-20b.")
+                        kwargs["model"] = "openai/gpt-oss-20b"
                         return self._client.chat.completions.create(**kwargs)
                     raise e
 
@@ -65,17 +66,19 @@ else:
     portkey_client = DirectGroqWrapper(Groq(api_key=settings.GROQ_API_KEY), settings.GROQ_MODEL)
 
 
-def get_langchain_llm(feature: str = "rag"):
+def get_langchain_llm(feature: str = "rag", max_tokens: int | None = None):
     """
     Returns a Portkey-backed ChatOpenAI — a drop-in for ChatGroq in LangChain nodes.
     Falls back directly to ChatGroq if PORTKEY_API_KEY is not set.
     """
+    extra = {"max_tokens": max_tokens} if max_tokens is not None else {}
     if settings.PORTKEY_API_KEY:
         return ChatOpenAI(
             api_key=settings.PORTKEY_API_KEY,
             base_url=PORTKEY_GATEWAY_URL,
             model=f"@{settings.GROQ_SLUG}/{settings.GROQ_MODEL}",
             temperature=0,
+            **extra,
             default_headers=createHeaders(
                 api_key=settings.PORTKEY_API_KEY,
                 config=GATEWAY_CONFIG,
@@ -89,7 +92,8 @@ def get_langchain_llm(feature: str = "rag"):
     return ChatGroq(
         api_key=settings.GROQ_API_KEY,
         model=settings.GROQ_MODEL,
-        temperature=0
+        temperature=0,
+        **extra,
     )
 
 

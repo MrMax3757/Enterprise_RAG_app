@@ -111,15 +111,22 @@ if "messages" not in st.session_state:
     st.session_state.messages = []
 
 # --- FAST STREAMING GENERATOR ---
-def stream_word_chunks(text: str):
+def stream_word_chunks(text: str, max_total_delay: float = 0.35):
     """
-    High-performance word streamer: streams words with micro-delay (12ms).
-    Renders 10x faster than character-by-character loops while maintaining natural fluidity.
+    Word streamer with a capped total animation budget.
+
+    The old version slept a flat 12ms PER WORD, which is pure added latency
+    after the backend has already answered: a 300-word answer was held back for
+    3.6s. The delay is now derived from the word count so the total cosmetic
+    animation never exceeds `max_total_delay` seconds regardless of length.
     """
     words = text.split(" ")
+    if not words or not text:
+        return
+    delay = min(0.012, max_total_delay / len(words))
     for i, word in enumerate(words):
         yield word + (" " if i < len(words) - 1 else "")
-        time.sleep(0.012)
+        time.sleep(delay)
 
 
 # --- SIDEBAR CONTROLS ---
@@ -209,6 +216,13 @@ for msg in st.session_state.messages:
             with st.expander("🔍 Inspection & Verification", expanded=False):
                 if latency:
                     st.caption(f"⚡ Synthesis time: **{latency:.2f}s**")
+                timings = msg.get("timings") or {}
+                if timings:
+                    st.caption(
+                        "⏱ Guardrails: **{guardrails_ms}ms** • Graph: **{graph_ms}ms**".format(
+                            **{k: timings.get(k, 0) for k in ("guardrails_ms", "graph_ms")}
+                        )
+                    )
                 if thought_steps:
                     st.markdown("**Reasoning Steps:**")
                     for step in thought_steps:
@@ -306,4 +320,5 @@ if user_query:
             "thought_process": steps,
             "sources": sources,
             "latency": t_elapsed,
+            "timings": data.get("timings"),
         })

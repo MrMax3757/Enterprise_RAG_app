@@ -8,6 +8,10 @@ class AgentState(TypedDict):
     messages: Annotated[List[dict], operator.add]
     current_query: str
     documents: List[str]
-    plan: List[str]
+    # `plan` MUST be Annotated as well: the planner and retriever run in the
+    # SAME superstep (fan-out), so two nodes write it concurrently — a plain
+    # List[str] raises InvalidUpdateError ("only one value per step").
+    # Nodes therefore return only their own delta.
+    plan: Annotated[List[str], operator.add]
     status: str
     final_answer: str

@@ -2,20 +2,30 @@ from app.agents.state import AgentState
 from app.gateway import get_langchain_llm
 import logfire
 
-# Portkey-backed LLM: fallback + cache + retry — same .invoke() interface as ChatGroq
-llm = get_langchain_llm(feature="planner")
+# Portkey-backed LLM: fallback + cache + retry — capped at 32 tokens for sub-second routing
+llm = get_langchain_llm(feature="planner", max_tokens=32)
+
+_FAST_GREETINGS = {"hi", "hello", "hey", "yo", "sup", "good morning", "good afternoon", "good evening", "thanks", "thank you", "bye", "goodbye"}
 
 def planner_node(state: AgentState):
     """
     The Planner determines if a search is needed based on the ENTIRE conversation.
     """
+    user_message = state["messages"][-1]["content"] if state["messages"] else ""
+
+    # 0ms fast-path for trivial greetings/farewells
+    if user_message.strip().lower().rstrip("!?.") in _FAST_GREETINGS:
+        return {
+            "current_query": "CONVERSATIONAL",
+            "status": "Handling conversationally (fast-path)...",
+            "plan": ["Intent: Conversational/Fast-Path", "Retrieval: Skipped"]
+        }
+
     # Get the conversation history (excluding the latest message)
     history = ""
     for msg in state["messages"][:-1]:
         role = "User" if msg["role"] == "user" else "Assistant"
         history += f"{role}: {msg['content']}\n"
-    
-    user_message = state["messages"][-1]["content"] if state["messages"] else ""
     
     prompt = f"""
     You are an intelligent Assistant Planner. 

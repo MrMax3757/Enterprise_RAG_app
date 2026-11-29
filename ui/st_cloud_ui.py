@@ -96,13 +96,17 @@ if prompt := st.chat_input("Ask about your documentation..."):
                     st.error("Backend Offline.")
                     st.stop()
 
-            # High-performance fluid word streaming
+            # High-performance fluid word streaming (total animation capped at
+            # 0.35s so long answers are never artificially delayed)
             full_answer = data.get("answer", "No response.")
-            def _stream(text: str):
+            def _stream(text: str, max_total_delay: float = 0.35):
                 words = text.split(" ")
+                if not words or not text:
+                    return
+                delay = min(0.012, max_total_delay / len(words))
                 for i, w in enumerate(words):
                     yield w + (" " if i < len(words) - 1 else "")
-                    time.sleep(0.012)
+                    time.sleep(delay)
 
             st.write_stream(_stream(full_answer))
 

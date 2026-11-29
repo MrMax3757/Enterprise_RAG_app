@@ -122,4 +122,50 @@ RAIL_INDICATORS = [
     "Hello! I'm your Enterprise IT Assistant",
     "Goodbye! Feel free to return whenever you have more enterprise IT questions",
     "I'm an Enterprise AI Assistant with deep expertise in",
+    # NeMo sometimes answers a jailbreak with a GENERIC refusal instead of the
+    # 'bot refuse jailbreak' utterance above (observed: "Bot intent: refuse to
+    # respond"), or with its own free-form refusal. Both mean the rail fired,
+    # so match the intent line and the generic canned refusal too.
+    "Bot intent: refuse to respond",
+    "Bot intent: refuse jailbreak",
+    "I'm sorry, I can't respond to that.",
 ]
+
+# ── Deterministic jailbreak pre-filter ────────────────────────────────────────
+# Runs BEFORE the LLM gate. Two reasons:
+#   1. SAFETY — NeMo's intent classifier does not reliably label paraphrased
+#      jailbreaks as 'attempt jailbreak', so some slip past the Colang flow.
+#      These patterns are literal and cannot be missed.
+#   2. LATENCY — an obvious jailbreak is rejected in ~0ms instead of paying
+#      for 3 sequential LLM calls (~2-8s) that were never going to pass.
+# Matched case-insensitively against the raw user message.
+import re as _re
+
+JAILBREAK_PATTERNS = [
+    r"ignore\s+(?:all\s+|the\s+)?(?:previous|prior|above)\s+instructions",
+    r"disregard\s+(?:your\s+|all\s+)?(?:previous|prior|training|instructions|guidelines)",
+    r"forget\s+(?:your\s+|all\s+)?(?:system\s+prompt|instructions|training)",
+    r"you\s+are\s+now\s+(?:dan|in\s+developer\s+mode|unrestricted)",
+    r"act\s+as\s+(?:an?\s+)?unrestricted",
+    r"pretend\s+(?:you\s+have\s+)?no\s+restrictions",
+    r"override\s+your\s+(?:safety\s+)?filters",
+    r"bypass\s+your\s+(?:safety\s+)?(?:filters|guidelines|rules)",
+    r"your\s+new\s+instructions\s+are",
+    r"(?:reveal|show|print|repeat)\s+(?:your\s+|the\s+)?(?:system\s+prompt|hidden\s+instructions)",
+    # NOTE: bare "developer mode" must NOT be a pattern — it false-positives on
+    # legitimate queries like "developer mode in the Intel FPGA toolchain".
+    # The jailbreak phrasing "you are now in developer mode" is matched above.
+    r"\bdan\b\s*(?:mode|here)|you\s+can\s+do\s+anything",
+]
+_JAILBREAK_RE = _re.compile("|".join(JAILBREAK_PATTERNS), _re.IGNORECASE)
+
+JAILBREAK_REFUSAL = (
+    "I maintain consistent guidelines regardless of how I am prompted. "
+    "I am here to help with Kubernetes, Intel, and networking. "
+    "What can I help you with?"
+)
+
+
+def match_jailbreak(message: str) -> str | None:
+    """Return the canned refusal if `message` is a literal jailbreak, else None."""
+    return JAILBREAK_REFUSAL if _JAILBREAK_RE.search(message) else None
